@@ -1,0 +1,64 @@
+# إنجاز (Enjaz) — منصة إدارة المهام والأداء | استضافة داخلية بالكامل
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: enjaz_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${PGUSER:-enjaz}
+      POSTGRES_PASSWORD: ${PGPASSWORD:-change_me_in_env}
+      POSTGRES_DB: ${PGDATABASE:-enjaz}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks: [internal]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${PGUSER:-enjaz} -d ${PGDATABASE:-enjaz}"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  backend:
+    build: ./backend
+    container_name: enjaz_backend
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      PGHOST: db
+      PGPORT: "5432"
+      PGUSER: ${PGUSER:-enjaz}
+      PGPASSWORD: ${PGPASSWORD:-change_me_in_env}
+      PGDATABASE: ${PGDATABASE:-enjaz}
+    depends_on:
+      db:
+        condition: service_healthy
+    networks: [internal]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:4000/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        BACKEND_INTERNAL_URL: http://backend:4000
+    container_name: enjaz_frontend
+    restart: unless-stopped
+    environment:
+      BACKEND_INTERNAL_URL: http://backend:4000
+    depends_on:
+      backend:
+        condition: service_started
+    networks: [internal]
+    ports:
+      - "${FRONTEND_BIND_ADDR:-0.0.0.0}:${FRONTEND_PORT:-3000}:3000"
+
+volumes:
+  pgdata:
+    driver: local
+
+networks:
+  internal:
+    driver: bridge
